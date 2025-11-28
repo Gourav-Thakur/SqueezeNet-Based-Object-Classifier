@@ -1,29 +1,27 @@
-import os
-from torchvision import datasets, transforms
-from torch.utils.data import DataLoader
+import torch
+import torch.nn as nn
+from torchvision.models.squeezenet import squeezenet1_1, SqueezeNet1_1_Weights
 
-def get_dataloaders(data_dir, batch_size, num_workers):
+class SqueezeNetClassifier(nn.Module):
+    def __init__(self, num_classes=5, pretrained=True):
+        super().__init__()
 
-    train_transforms = transforms.Compose([
-        transforms.Resize((224, 224)),
-        transforms.RandomHorizontalFlip(),
-        transforms.RandomRotation(10),
-        transforms.ToTensor(),
-        transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
-    ])
+        # Load pretrained SqueezeNet backbone
+        if pretrained:
+            self.backbone = squeezenet1_1(weights=SqueezeNet1_1_Weights.IMAGENET1K_V1)
+        else:
+            self.backbone = squeezenet1_1(weights=None)
 
-    val_transforms = transforms.Compose([
-        transforms.Resize((224, 224)),
-        transforms.ToTensor(),
-        transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
-    ])
+        self.backbone.features = nn.Sequential(
+            *list(self.backbone.features.children())[:-4]
+        )
 
-    train_dataset = datasets.ImageFolder(os.path.join(data_dir, "train"), train_transforms)
-    val_dataset = datasets.ImageFolder(os.path.join(data_dir, "val"), val_transforms)
+        self.backbone.classifier = nn.Sequential(
+            nn.Dropout(p=0.5),
+            nn.Conv2d(512, num_classes, kernel_size=1),
+            nn.ReLU(inplace=True),
+            nn.AdaptiveAvgPool2d((1, 1))
+        )
 
-    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True,
-                              num_workers=num_workers)
-    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False,
-                            num_workers=num_workers)
-
-    return train_loader, val_loader
+    def forward(self, x):
+        return self.backbone.features(x)
